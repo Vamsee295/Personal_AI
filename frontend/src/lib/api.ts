@@ -1,156 +1,70 @@
-/**
- * api.ts – Centralised API client for the Ultron backend (localhost:8000)
- */
+/** api.ts – tiny client for the Ultron backend. */
+import { useCallback, useEffect, useState } from "react";
 
-const BASE_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+// Dev server (:3000) talks to the backend on :8000; the built UI is served by the backend itself (same origin).
+export const API_URL: string = import.meta.env.VITE_API_URL || (location.port === "3000" ? "http://localhost:8000" : "");
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Types
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface ChatMessage {
-  role: "user" | "assistant" | "system";
-  content: string;
-}
-
-export interface ChatResponse {
-  response: string;
-  model: string;
-  done: boolean;
-}
-
-export interface ScreenAnalyseResponse {
-  screen_text: string;
-  analysis: string;
-  image_base64?: string;
-}
-
-export interface VoiceListenResponse {
-  text: string;
-  success: boolean;
-}
-
-export interface VoiceRespondResponse {
-  command: string;
-  ai_response: string;
-  spoken: boolean;
-  success: boolean;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Helpers
-// ─────────────────────────────────────────────────────────────────────────────
-
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(API_URL + path, {
     headers: { "Content-Type": "application/json" },
-    ...options,
+    ...init,
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || "Request failed");
+    throw new Error(typeof err.detail === "string" ? err.detail : res.statusText);
   }
-  return res.json() as Promise<T>;
+  return res.json();
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Chat
-// ─────────────────────────────────────────────────────────────────────────────
+export const send = <T>(method: "POST" | "PUT", path: string, body: unknown) =>
+  api<T>(path, { method, body: JSON.stringify(body) });
 
-/**
- * Send a chat message and stream the response via a ReadableStream.
- * Uses SSE (text/event-stream). Yields token strings.
- */
-export async function* chatStream(
-  message: string,
-  history: ChatMessage[],
-  model = "qwen2.5-coder:7b"
-): AsyncGenerator<string> {
-  const res = await fetch(`${BASE_URL}/api/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, history, model, stream: true }),
-  });
+export type Health = { status: string; ollama_running: boolean; model?: string; ollama_url?: string; inboxes?: string[] };
+export type Risk = "read" | "act" | "irreversible";
+export type Tool = { name: string; description: string; risk: Risk };
+export type TaskRow = { id: number; task: string; result: string; timestamp: string };
+export type RunRow = { id: string; prompt: string; source: string; status: string; answer: string | null; created: string; finished?: string | null };
+export type Schedule = { id: number; task: string; kind: "daily" | "interval"; at: string | null; every_min: number | null; enabled: number; last_run: string | null };
 
-  if (!res.ok || !res.body) {
-    throw new Error("Chat API failed");
-  }
+/** Agent run events streamed from POST /api/agent/run. */
+export type AgentEvent =
+  | { type: "run"; run_id: string; model: string; source: string }
+  | { type: "reasoning"; text: string }
+  | { type: "tool_call"; id: string; name: string; args: Record<string, unknown>; risk: Risk }
+  | { type: "approval"; id: string; name: string; args: Record<string, unknown> }
+  | { type: "tool_result"; id: string; ok: boolean; output: string }
+  | { type: "message"; content: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
 
+/** GET an SSE path and yield each `data:` line as parsed JSON (events may split across chunks). */
+export async function* sse<T>(path: string, signal: AbortSignal): AsyncGenerator<T> {
+  const res = await fetch(API_URL + path, { signal });
+  if (!res.ok || !res.body) throw new Error(`Request failed (${res.status})`);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-
-  while (true) {
+  let buf = "";
+  for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-
-    const chunk = decoder.decode(value, { stream: true });
-    // SSE format: "data: <token>\n\n"
-    for (const line of chunk.split("\n")) {
-      if (line.startsWith("data: ")) {
-        const token = line.slice(6);
-        if (token) yield token;
-      }
-    }
+    if (done) return;
+    buf += decoder.decode(value, { stream: true });
+    const events = buf.split("\n\n");
+    buf = events.pop() ?? "";
+    for (const ev of events) if (ev.startsWith("data: ")) yield JSON.parse(ev.slice(6));
   }
 }
 
-/** Non-streaming fallback */
-export async function chat(
-  message: string,
-  history: ChatMessage[],
-  model = "qwen2.5-coder:7b"
-): Promise<string> {
-  const data = await request<ChatResponse>("/api/chat", {
-    method: "POST",
-    body: JSON.stringify({ message, history, model, stream: false }),
-  });
-  return data.response;
+/** GET a backend path; `reload` re-fetches. */
+export function useApi<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => {
+    setError(null);
+    api<T>(path).then(setData, (e) => setError(e.message === "Failed to fetch" ? "Backend unreachable" : e.message));
+  }, [path]);
+  useEffect(reload, [reload]);
+  return { data, error, reload };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Screen AI
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Capture the screen, run OCR, and get an AI analysis */
-export async function analyseScreen(): Promise<ScreenAnalyseResponse> {
-  return request<ScreenAnalyseResponse>("/api/screen/analyse");
-}
-
-/** Just capture the screen as a base64 PNG */
-export async function captureScreen(): Promise<{ image_base64: string }> {
-  return request("/api/system/screen-capture");
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Voice
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Microphone → speech-to-text (backend listens for ~5s) */
-export async function voiceListen(): Promise<VoiceListenResponse> {
-  return request<VoiceListenResponse>("/api/voice/listen", { method: "POST" });
-}
-
-/** Send a text command, get AI response + TTS (backend speaks back) */
-export async function voiceRespond(
-  command: string,
-  model = "qwen2.5-coder:7b",
-  speak = false
-): Promise<VoiceRespondResponse> {
-  return request<VoiceRespondResponse>("/api/voice/respond", {
-    method: "POST",
-    body: JSON.stringify({ command, model, speak }),
-  });
-}
-
-/** Full pipeline: listen → AI → speak. Returns transcribed text + AI reply */
-export async function voicePipeline(): Promise<VoiceRespondResponse> {
-  return request<VoiceRespondResponse>("/api/voice/pipeline", { method: "POST" });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-//  Health
-// ─────────────────────────────────────────────────────────────────────────────
-
-export async function getHealth(): Promise<{ status: string; ollama_running: boolean }> {
-  return request("/api/health");
-}
+/** Markdown answer -> one plain line for list previews. */
+export const plain = (md: string) => md.replace(/[*_`#>|]/g, "").replace(/\s+/g, " ").trim();
