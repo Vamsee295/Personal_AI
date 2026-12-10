@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
-from app.api import chat_routes, file_routes, terminal_routes, agent_routes, system_routes, voice_routes, screen_routes, executor_routes, vision_routes, whatsapp_routes, health_routes, memory_routes, voice_ws_routes
+from app.api import agent_run, email_routes, health_routes, memory_routes, planner_routes
 from app.utils.logger import get_logger
 
 logger = get_logger("main")
@@ -21,7 +21,6 @@ logger = get_logger("main")
 async def lifespan(app: FastAPI):
     """Startup / shutdown log hooks."""
     import asyncio
-    from app.api.screen_routes import screen_monitoring_loop
 
     logger.info("═══ Ultron Backend v%s starting ═══", settings.APP_VERSION)
     logger.info("Ollama URL  : %s", settings.OLLAMA_BASE_URL)
@@ -30,13 +29,16 @@ async def lifespan(app: FastAPI):
     from app.system.diagnostics import run_startup_diagnostics
     await run_startup_diagnostics()
 
-    # Start the screen monitoring background task
-    screen_task = asyncio.create_task(screen_monitoring_loop())
-    
+    # Agent runs + scheduled automations
+    from app.api.agent_run import init_runs
+    from app.services import scheduler
+    await init_runs()
+    scheduler_task = asyncio.create_task(scheduler.loop())
+
     yield
-    
-    # Cancel the background task on shutdown
-    screen_task.cancel()
+
+    # Cancel the background tasks on shutdown
+    scheduler_task.cancel()
     logger.info("═══ Ultron Backend shutting down ═══")
 
 
@@ -45,9 +47,8 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description=(
-        "Backend API for Ultron – a local AI-powered coding assistant. "
-        "Provides AI chat, code generation, file management, terminal execution, "
-        "and an autonomous agent engine powered by Ollama."
+        "Ultron – a personal AI agent: background agent runs with approvals, "
+        "memory, email, calendar, tasks and automations."
     ),
     lifespan=lifespan,
 )
@@ -71,27 +72,39 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 # ── Routers ────────────────────────────────────────────────────────
-app.include_router(chat_routes.router)
-app.include_router(file_routes.router)
-app.include_router(terminal_routes.router)
-app.include_router(agent_routes.router)
-app.include_router(system_routes.router)
-app.include_router(voice_routes.router)
-app.include_router(screen_routes.router)
-app.include_router(executor_routes.router)
-app.include_router(vision_routes.router)
-app.include_router(whatsapp_routes.router)
 app.include_router(health_routes.router)
 app.include_router(memory_routes.router)
-app.include_router(voice_ws_routes.router)
+app.include_router(agent_run.router)
+app.include_router(email_routes.router)
+app.include_router(planner_routes.router)
 
 
-# ── Root ───────────────────────────────────────────────────────────
-@app.get("/")
-async def root():
+# ── Info ───────────────────────────────────────────────────────────
+@app.get("/api/info")
+async def info():
     return {
         "name": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "docs": "/docs",
         "status": "running",
     }
+
+
+# ── Built UI (frontend/dist) served from here, so one process runs all of Ultron ──
+from pathlib import Path
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+_API_PREFIXES = ("api/", "memory/", "voice/", "whatsapp/", "ws/", "docs", "openapi.json", "redoc")
+
+if _DIST.exists():
+    app.mount("/assets", StaticFiles(directory=_DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str):
+        if path.startswith(_API_PREFIXES):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        file = (_DIST / path).resolve()
+        inside = file.is_relative_to(_DIST.resolve())  # block ../ traversal out of dist
+        return FileResponse(file if path and inside and file.is_file() else _DIST / "index.html")

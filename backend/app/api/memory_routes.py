@@ -1,141 +1,90 @@
 """
-api/memory_routes.py -- Memory system endpoints.
+api/memory_routes.py -- Memory endpoints backed by app.services.memory_manager (SQLite).
 
-GET  /memory/recent          -- last 20 commands
-GET  /memory/stats           -- total commands, success rate, db size, etc.
-POST /memory/preference      -- manually save a preference
-DELETE /memory/clear         -- delete commands older than N days
+GET  /memory/profile      -- static user profile (memory/user_profile.json)
+GET  /memory/preferences  -- learned / saved preferences
+POST /memory/preference   -- save or update a preference
+GET  /memory/recent       -- recent task history, newest first
+GET  /memory/search?q=    -- keyword search over task history
+GET  /memory/stats        -- counts
 """
 
 from __future__ import annotations
 
+import aiosqlite
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from app.utils.logger import get_logger
-
-logger = get_logger("memory_routes")
+from app.database.db import DB_PATH
+from app.services.memory_manager import memory_manager
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
 
 
-# ── Pydantic models ───────────────────────────────────────────────────────────
-
 class PreferenceRequest(BaseModel):
-    key:   str
+    key: str
     value: str
 
 
-# ── Routes ────────────────────────────────────────────────────────────────────
-
-@router.get("/recent")
-async def get_recent_commands(
-    limit:  int = Query(20, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-):
-    """
-    Return the last N commands from the memory database, most recent first.
-    Paginate with limit + offset for the memory viewer UI.
-    """
-    try:
-        from memory.memory_manager import memory
-        commands = memory.get_commands_page(limit=limit, offset=offset)
-        total_stats = memory.get_memory_stats()
-        return {
-            "commands": commands,
-            "count": len(commands),
-            "total_commands": total_stats.get("total_commands", 0),
-            "limit": limit,
-            "offset": offset,
-        }
-    except Exception as exc:
-        logger.error("GET /memory/recent error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+async def _rows(sql: str, args: tuple = ()) -> list[dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(sql, args)
+        return [dict(r) for r in await cur.fetchall()]
 
 
-@router.get("/stats")
-async def get_memory_stats():
-    """
-    Return aggregate statistics about the memory database.
-
-    Response shape:
-        {
-          "total_commands": 42,
-          "success_rate": 0.95,
-          "most_used_action": "open_app",
-          "preferences_count": 5,
-          "db_size_kb": 12.3
-        }
-    """
-    try:
-        from memory.memory_manager import memory
-        return memory.get_memory_stats()
-    except Exception as exc:
-        logger.error("GET /memory/stats error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-@router.post("/preference")
-async def save_preference(req: PreferenceRequest):
-    """
-    Manually save or update a user preference.
-
-    Example body:
-        {"key": "preferred_browser", "value": "chrome"}
-    """
-    if not req.key.strip() or not req.value.strip():
-        raise HTTPException(status_code=400, detail="Both 'key' and 'value' are required.")
-    try:
-        from memory.memory_manager import memory
-        memory.save_preference(req.key.strip(), req.value.strip())
-        return {
-            "success": True,
-            "key": req.key,
-            "value": req.value,
-            "message": f"Preference '{req.key}' saved.",
-        }
-    except Exception as exc:
-        logger.error("POST /memory/preference error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+@router.get("/profile")
+async def get_profile():
+    return {"profile": memory_manager.load_user_profile()}
 
 
 @router.get("/preferences")
 async def get_preferences():
-    """Return all saved user preferences."""
-    try:
-        from memory.memory_manager import memory
-        return {
-            "preferences": memory.get_all_preferences(),
-        }
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    return {"preferences": await memory_manager.search_memory()}
 
 
-@router.delete("/clear")
-async def clear_old_memories(days: int = Query(30, ge=1, le=365)):
-    """
-    Delete commands older than `days` days to keep the database lean.
-    Default is 30 days.
-    """
-    try:
-        from memory.memory_manager import memory
-        deleted = memory.clear_old_memories(days)
-        return {
-            "success": True,
-            "deleted": deleted,
-            "message": f"Deleted {deleted} command(s) older than {days} days.",
-        }
-    except Exception as exc:
-        logger.error("DELETE /memory/clear error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc))
+@router.post("/preference")
+async def save_preference(req: PreferenceRequest):
+    key, value = req.key.strip(), req.value.strip()
+    if not key or not value:
+        raise HTTPException(status_code=400, detail="Both 'key' and 'value' are required.")
+    await memory_manager.save_memory(key, value)
+    return {"success": True, "key": key, "value": value}
+
+
+@router.get("/recent")
+async def get_recent(limit: int = Query(20, ge=1, le=200), offset: int = Query(0, ge=0)):
+    items = await _rows(
+        "SELECT id, task, result, timestamp FROM task_history ORDER BY id DESC LIMIT ? OFFSET ?",
+        (limit, offset),
+    )
+    return {"items": items, "limit": limit, "offset": offset}
 
 
 @router.get("/search")
-async def search_commands(q: str = Query(..., min_length=2), limit: int = Query(5, ge=1, le=20)):
-    """Search past commands by keyword."""
-    try:
-        from memory.memory_manager import memory
-        results = memory.search_similar_commands(q, limit)
-        return {"query": q, "results": results, "count": len(results)}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+async def search(q: str = Query(..., min_length=2), limit: int = Query(20, ge=1, le=100)):
+    like = f"%{q}%"
+    items = await _rows(
+        "SELECT id, task, result, timestamp FROM task_history "
+        "WHERE task LIKE ? OR result LIKE ? ORDER BY id DESC LIMIT ?",
+        (like, like, limit),
+    )
+    return {"query": q, "items": items}
+
+
+@router.get("/stats")
+async def get_stats():
+    counts = {}
+    for table in ("task_history", "user_preferences", "job_history", "saved_jobs"):
+        counts[table] = (await _rows(f"SELECT COUNT(*) AS n FROM {table}"))[0]["n"]
+    return counts
+
+
+@router.put("/profile")
+async def put_profile(profile: dict):
+    """Replace the user profile (backend/memory/user_profile.json)."""
+    import json
+    path = memory_manager.profile_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(profile, indent=2), encoding="utf-8")
+    return {"profile": profile}
