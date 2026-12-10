@@ -58,3 +58,10 @@ backend/logs/
 # IDEs
 .vscode/
 .idea/
+
+# Runtime logs
+logs/
+
+# Personal data (edit via the Memory page)
+backend/memory/user_profile.json
+backend/memory/outlook_token.json
