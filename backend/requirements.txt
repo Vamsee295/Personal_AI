@@ -16,10 +16,8 @@ aiohttp==3.9.5
 httpx==0.27.0
 
 # ─────────────────────────────────────────────
-#  Browser Automation (Step 3 – WhatsApp)
+#  Browser Automation (Playwright is listed below)
 # ─────────────────────────────────────────────
-selenium>=4.21.0             # Selenium WebDriver for Chrome control
-webdriver-manager>=4.0.1     # Auto-manages ChromeDriver version matching
 
 # ─────────────────────────────────────────────
 #  File system & watching
