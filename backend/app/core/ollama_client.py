@@ -26,6 +26,8 @@ class OllamaClient:
         self.generate_url = f"{self.base_url}/api/generate"
         self.chat_url = f"{self.base_url}/api/chat"
         self.tags_url = f"{self.base_url}/api/tags"
+        # Ollama Cloud (https://ollama.com) needs a bearer key; local Ollama ignores it.
+        self.headers = {"Authorization": f"Bearer {settings.OLLAMA_API_KEY}"} if settings.OLLAMA_API_KEY else {}
 
     # ─────────────────────────────────────────────────────────────
     #  List available models
@@ -33,7 +35,7 @@ class OllamaClient:
     async def list_models(self) -> List[str]:
         """Return a list of locally available Ollama model names."""
         try:
-            async with aiohttp.ClientSession() as session:
+            async with aiohttp.ClientSession(headers=self.headers) as session:
                 async with session.get(self.tags_url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
                     data = await resp.json()
                     return [m["name"] for m in data.get("models", [])]
@@ -64,7 +66,7 @@ class OllamaClient:
 
         logger.debug("Ollama generate → model=%s, prompt_len=%d", model, len(prompt))
 
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
             async with session.post(
                 self.generate_url,
                 json=payload,
@@ -97,7 +99,7 @@ class OllamaClient:
 
         logger.debug("Ollama stream  → model=%s", model)
 
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
             async with session.post(
                 self.generate_url,
                 json=payload,
@@ -133,13 +135,14 @@ class OllamaClient:
         if tools:
             payload["tools"] = tools
 
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
             async with session.post(
                 self.chat_url,
                 json=payload,
                 timeout=aiohttp.ClientTimeout(total=settings.OLLAMA_TIMEOUT),
             ) as resp:
-                resp.raise_for_status()
+                if resp.status >= 400:  # surface Ollama's own error text (quota, unknown model…)
+                    raise RuntimeError(f"Ollama {resp.status}: {(await resp.text())[:300]}")
                 data = await resp.json()
                 # Return the entire message object so tool_calls can be inspected
                 return data.get("message", {})
@@ -152,7 +155,7 @@ class OllamaClient:
         """Yield chat reply tokens progressively."""
         payload = {"model": model, "messages": messages, "stream": True}
 
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(headers=self.headers) as session:
             async with session.post(
                 self.chat_url,
                 json=payload,
@@ -179,7 +182,7 @@ class OllamaClient:
     def is_running(self) -> bool:
         """Quick synchronous check that Ollama is reachable."""
         try:
-            r = requests.get(f"{self.base_url}/", timeout=3)
+            r = requests.get(self.tags_url, headers=self.headers, timeout=3)
             return r.status_code == 200
         except Exception:
             return False

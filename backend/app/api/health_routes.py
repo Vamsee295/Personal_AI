@@ -30,12 +30,14 @@ async def health_check():
     Returns the overall backend health including Ollama availability.
     Used by the frontend to display the status indicator.
     """
-    import requests as req
+    import httpx  # async: a sync request here froze the whole event loop on every poll
+    from app.core.ollama_client import ollama
+    from app.services.email_accounts import connected_inboxes
 
     ollama_running = False
     try:
-        r = req.get(f"{settings.OLLAMA_BASE_URL}/", timeout=3)
-        ollama_running = r.status_code == 200
+        async with httpx.AsyncClient(timeout=4, headers=ollama.headers) as client:
+            ollama_running = (await client.get(ollama.tags_url)).status_code == 200
     except Exception:
         pass
 
@@ -44,6 +46,7 @@ async def health_check():
         "ollama_running": ollama_running,
         "ollama_url":     settings.OLLAMA_BASE_URL,
         "model":          settings.DEFAULT_MODEL,
+        "inboxes":        connected_inboxes(),
         "version":        settings.APP_VERSION,
     }
 
@@ -83,3 +86,11 @@ async def latest_screenshot():
             "Pragma": "no-cache",
         },
     )
+
+
+
+@router.get("/models")
+async def list_models():
+    """Models the configured Ollama endpoint offers."""
+    from app.core.ollama_client import ollama
+    return {"models": await ollama.list_models()}

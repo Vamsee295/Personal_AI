@@ -10,21 +10,21 @@ Ultron operates on a decoupled client-server model optimized for **local-first e
 
 ```mermaid
 graph TD
-    A[Frontend UI: Next.js + React] <-->|HTTP REST & WebSockets| B[Backend Server: FastAPI]
-    B <-->|Local API Port 11434| C[Local LLM: Ollama]
-    B <-->|SQLite via aiosqlite| D[(Database: ultron.db)]
-    B -->|OS Commands / Subprocess| E[Desktop Control: PyAutoGUI / MSS]
-    B -->|Browser Automation| F[Web Control: Playwright]
-    B -->|Voice Engine| G[Voice: Whisper + Piper TTS]
-    B -->|Diagnostics| H[Tool Health & Performance Monitor]
+    A["Frontend UI: Next.js + React"] <-->|"HTTP REST & WebSockets"| B["Backend Server: FastAPI"]
+    B <-->|"Local API Port 11434"| C["Local LLM: Ollama"]
+    B <-->|"SQLite via aiosqlite"| D[("Database: ultron.db")]
+    B -->|"OS Commands / Subprocess"| E["Desktop Control: PyAutoGUI / MSS"]
+    B -->|"Browser Automation"| F["Web Control: Playwright"]
+    B -->|"Voice Engine"| G["Voice: Whisper + Piper TTS"]
+    B -->|"Diagnostics"| H["Tool Health & Performance Monitor"]
 ```
 
 ### Tech Stack
-*   **Frontend**: Next.js 14, React 18, Tailwind CSS, Shadcn UI, Framer Motion (for smooth micro-animations), and WebSockets for real-time streaming (timeline logs, execution trace).
-*   **Backend**: FastAPI (Asynchronous Python), SQLite (via `aiosqlite` for task persistence and configuration), WebSockets, and Pydantic for validation.
-*   **Local AI Core**: Ollama running locally, utilizing `qwen2.5-coder:7b` (or similar models) as the default intelligence model.
-*   **Desktop & Browser Automation**: Playwright (for web interaction) and PyAutoGUI / MSS (for native mouse clicks, keyboard typing, and screen capture).
-*   **Voice Engine**: Faster-Whisper for Speech-to-Text (STT) and Piper TTS / `pyttsx3` for Speech synthesis.
+*   **Frontend**: Next.js (React 18), Tailwind CSS, Shadcn / Radix UI, Framer Motion (for smooth micro-animations), and WebSockets for real-time streaming (timeline logs, execution trace).
+*   **Backend**: FastAPI (Asynchronous Python), SQLite (via `aiosqlite` for task persistence and configuration), WebSockets, and Pydantic v2 for validation.
+*   **Local AI Core**: Ollama running locally, utilizing `qwen2.5:7b` or `qwen2.5-coder:7b` as the default intelligence models.
+*   **Desktop & Browser Automation**: Playwright (Chromium web automation), Selenium (WhatsApp Web automation), and PyAutoGUI / MSS (native mouse clicks, keystrokes, and screen capture).
+*   **Voice Engine**: Faster-Whisper for Speech-to-Text (STT) and Piper TTS / `pyttsx3` for speech synthesis.
 *   **Logging & Metrics**: Custom JSON Lines formatting (`logs/backend.jsonl`) and dynamic performance reports (`logs/performance_report.json`).
 
 ---
@@ -34,7 +34,7 @@ graph TD
 Ultron's Core Agent Engine relies on a continuous, self-healing **Observe → Plan → Execute → Observe → Replan** cycle.
 
 ```mermaid
-    am
+sequenceDiagram
     participant OS as System / Browser
     participant AL as Agent Loop
     participant B as Brain (Ollama)
@@ -84,7 +84,7 @@ The observations are structured into an engineered system prompt.
 ### 3. Execute Phase
 The Action Executor translates the JSON plan into native python function calls:
 *   **Desktop Controls**: Moves mouse, triggers clicks, types keystrokes, scrolls, or captures screenshots.
-*   **Web Controls**: Navigates, clicks elements, or fills forms inside the browser.
+*   **Web Controls**: Navigates, clicks elements, or fills forms inside the browser via Playwright.
 *   **Job & File Intelligence**: Searches job boards, scores postings, and organizes files.
 
 ### 4. Self-Healing & Reliability
@@ -133,112 +133,190 @@ personal_agent/
 
 ---
 
-## ⚡ Setup & Run Commands
+## ⚡ Quick Start (Run in 3 Terminals)
 
-### 📋 Prerequisites
-Ensure you have the following installed on your machine:
-*   **Ollama**: [Download & Install](https://ollama.com/)
-*   **Python**: Version 3.10+
-*   **Node.js**: Version 18+
-*   **Tesseract OCR**: (For Screen Vision). Install and ensure the binary is set in your path or configured in `backend/.env`.
+If you have already installed the prerequisites, you can launch the complete system with these commands:
+
+### Terminal 1: Local AI (Ollama)
+```bash
+ollama serve
+```
+
+### Terminal 2: Backend (FastAPI API Server)
+```powershell
+cd backend
+.\venv\Scripts\Activate.ps1
+python run.py
+```
+> *API runs at [http://localhost:8000](http://localhost:8000) (Swagger Docs: [http://localhost:8000/docs](http://localhost:8000/docs))*
+
+### Terminal 3: Frontend (Next.js Web UI)
+```bash
+cd frontend
+npm run dev
+```
+> *Open [http://localhost:3000](http://localhost:3000) in your browser.*
 
 ---
 
-### 1. Start Ollama
-Ensure the Ollama service is running locally, then pull the default model:
+## 🛠️ Prerequisites & Installation
+
+Ensure you have the following installed on your machine:
+
+1. **Ollama**: [Download & Install](https://ollama.com/)
+2. **Python**: Version 3.10+ (tested up to 3.13)
+3. **Node.js**: Version 18+ (v20+ or v22 LTS recommended)
+4. **Tesseract OCR**: Required for Screen Vision & OCR modules
+   - **Windows:**
+     ```powershell
+     winget install UB-Mannheim.TesseractOCR
+     ```
+   - **Linux:**
+     ```bash
+     sudo apt update && sudo apt install -y tesseract-ocr
+     ```
+   - **macOS:**
+     ```bash
+     brew install tesseract
+     ```
+
+---
+
+## 📖 Step-by-Step Setup & Run Commands
+
+### 1. Start Ollama and Pull Models
+Ensure the Ollama service is running locally, then pull the required models:
 ```bash
-# Pull the default coder model
+# Start Ollama service (if not already running as a background service)
+ollama serve
+
+# Pull intelligence models
+ollama pull qwen2.5:7b
 ollama pull qwen2.5-coder:7b
 ```
 
 ---
 
 ### 2. Configure and Run the Backend
-Navigate to the `backend` directory, setup the environment, and boot the server:
+
+Navigate to the `backend` directory, create a Python virtual environment, install dependencies, and launch the server:
 
 ```powershell
-# Move to backend
+# 1. Navigate to backend directory
 cd backend
 
-# Create virtual environment
+# 2. Create virtual environment
 python -m venv venv
 
-# Activate virtual environment
-# On Windows PowerShell:
+# 3. Activate virtual environment
+# Windows PowerShell:
 .\venv\Scripts\Activate.ps1
-# On Linux/macOS:
+# Windows Command Prompt:
+.\venv\Scripts\activate.bat
+# Linux / macOS:
 source venv/bin/activate
 
-# Install dependencies
+# 4. Install Python dependencies
 pip install -r requirements.txt
 
-# Configure environment variables
-copy .env.example .env
+# 5. Install Playwright browser binaries (Chromium)
+playwright install chromium
 
-# Verify environment dependencies
+# 6. Copy environment configuration
+# Windows PowerShell:
+Copy-Item .env.example .env
+# Windows Command Prompt:
+copy .env.example .env
+# Linux / macOS:
+cp .env.example .env
+
+# 7. Verify system & environment dependencies
 python verify_env.py
 
-# Run the API Server
+# 8. Start the FastAPI backend server
 python run.py
 ```
-*Backend API documentation is available at:* `http://localhost:8000/docs`
+
+*Alternative command to run directly via Uvicorn:*
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+- **Backend API:** `http://localhost:8000`
+- **Interactive Swagger Docs:** `http://localhost:8000/docs`
+- **ReDoc:** `http://localhost:8000/redoc`
 
 ---
 
-### 3. Run the Agent Daemon (Background Loop)
-To start autonomous background operations (such as voice listening or periodic screenshot diagnostics) independent of the UI, run the background daemon in a separate terminal:
+### 3. Run the Agent Daemon (Optional Background Loop)
+
+To run autonomous background tasks (such as periodic task reminders or continuous voice listening) independently of the UI:
+
 ```powershell
-# Ensure virtual environment is active
 cd backend
 .\venv\Scripts\Activate.ps1
-
-# Run the background daemon
 python agent_daemon.py
 ```
 
 ---
 
 ### 4. Configure and Run the Frontend
-Navigate to the `frontend` directory, install packages, and start the development server:
+
+In a new terminal window, navigate to the `frontend` directory, install packages, and boot the web application:
 
 ```bash
-# Move to frontend
+# 1. Navigate to frontend directory
 cd frontend
 
-# Install packages
+# 2. Install dependencies
 npm install
 
-# Start development server
+# 3. Start development server (with hot-reloading)
 npm run dev
 ```
+
 *The UI will be accessible at:* `http://localhost:3000`
+
+#### Frontend Production Build Commands:
+```bash
+# Compile and optimize production build
+npm run build
+
+# Start production server
+npm run start
+```
 
 ---
 
-### 5. Running Tests & Diagnostics
-To ensure the application is configured properly and verify component integrations:
+## 🧪 Comprehensive Commands Reference
 
-#### Validate Environment Setup
-Checks if libraries like `mss`, `tesseract`, and `numpy` are installed and visible:
-```bash
-cd backend
-python verify_env.py
-```
+### Backend Commands (run from `backend/` directory)
 
-#### Run Backend Test Suite
-Runs tests verifying the Planner/Executor actions, recovery paths, and safety bounds:
-```bash
-cd backend
-pytest test_executor.py
-```
+| Task | Command | Description |
+| :--- | :--- | :--- |
+| **Start API Server** | `python run.py` | Starts the FastAPI server on port 8000 with hot-reload. |
+| **Start Background Daemon** | `python agent_daemon.py` | Starts the autonomous background task and voice listener loop. |
+| **Verify Environment** | `python verify_env.py` | Validates installed packages and Tesseract OCR binary path. |
+| **Action Executor Smoke Test** | `python test_executor.py` | Smoke tests native actions (opens Notepad, types text, sends keystrokes). |
+| **Smart Action Routing Test** | `python test_actions_fixed.py` | Tests smart action routing (`open_url`, YouTube redirection, app launch). |
+| **Memory Manager Test** | `python memory_test.py` | Tests SQLite memory storage, preference retrieval, context injection, and similarity search. |
+| **Vision & OCR Test** | `python vision_test.py` | Tests full-screen capture, active window capture, and OCR text extraction. |
+| **Screen Capture Test** | `python test_screen.py` | Captures primary monitor with `mss` and tests OCR text detection. |
+| **WhatsApp Automation Test** | `python whatsapp_test.py` | Tests automated message delivery via Selenium on WhatsApp Web. |
+| **Run Pytest Suite** | `pytest` | Runs all unit and integration tests across the backend. |
 
-#### Run Frontend Typechecks & UI Tests
-Validates the React components and checks for build errors:
-```bash
-cd frontend
-npm run test
-npm run build
-```
+### Frontend Commands (run from `frontend/` directory)
+
+| Task | Command | Description |
+| :--- | :--- | :--- |
+| **Development Server** | `npm run dev` | Starts Next.js development server on [http://localhost:3000](http://localhost:3000). |
+| **Production Build** | `npm run build` | Compiles and optimizes the React/Next.js application for production. |
+| **Production Start** | `npm run start` | Runs the built production server. |
+| **Run Unit Tests** | `npm run test` | Executes unit tests with Vitest. |
+| **Watch Unit Tests** | `npm run test:watch` | Runs Vitest in interactive watch mode for TDD. |
+| **Lint Code** | `npm run lint` | Runs ESLint to inspect code quality and conventions. |
+| **TypeScript Typecheck** | `npx tsc --noEmit` | Validates TypeScript types across the entire frontend without emitting files. |
+| **E2E Browser Tests** | `npx playwright test` | Executes end-to-end browser test suites with Playwright. |
 
 ---
 

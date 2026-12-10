@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=Path(__file__).resolve().parents[1] / ".env",  # backend/.env regardless of cwd
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     DEFAULT_MODEL: str = "qwen2.5-coder:7b"
     OLLAMA_TIMEOUT: int = 120          # seconds per request
+    OLLAMA_API_KEY: Optional[str] = None  # set in .env for Ollama Cloud (OLLAMA_BASE_URL=https://ollama.com)
 
     # ── Workspace / file-system sandbox ─────────────────────────
     # Only paths UNDER these roots are accessible to the AI.
@@ -67,6 +68,14 @@ class Settings(BaseSettings):
     # ── External APIs (Secrets) ──────────────────────────────────
     OPENAI_API_KEY: Optional[str] = None
     GOOGLE_API_KEY: Optional[str] = None
+
+    # ── Email (read-only IMAP) ─────────────────────────────────────
+    # Gmail: create an App Password (Google Account > Security > 2-Step Verification > App passwords).
+    EMAIL_ADDRESS: Optional[str] = None
+    EMAIL_APP_PASSWORD: Optional[str] = None
+    IMAP_HOST: str = "imap.gmail.com"
+    # Outlook / Microsoft 365: Azure app (client) ID for device-code sign-in. See docs/OUTLOOK_SETUP.md.
+    OUTLOOK_CLIENT_ID: Optional[str] = None
 
     # ── Voice ────────────────────────────────────────────────────
     PICOVOICE_ACCESS_KEY: Optional[str] = None

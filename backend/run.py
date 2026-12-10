@@ -12,7 +12,7 @@ if __name__ == "__main__":
     logger.info("🚀  Starting Ultron Backend …")
     uvicorn.run(
         "app.main:app",
-        host="0.0.0.0",
+        host="127.0.0.1",  # local only: the agent can run commands; never expose it to the LAN
         port=8000,
         reload=True,          # hot-reload during development
         log_level="info",

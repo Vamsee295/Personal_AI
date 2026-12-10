@@ -1,0 +1,126 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Tokens: monochrome. Color only carries meaning (status, risk). ─── */
+:root {
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --card: #ffffff;
+  --ink: #0a0a0a;
+  --on-ink: #ffffff;
+  --body: #404040;
+  --mute: #737373;
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --hover: #f4f4f5;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --bad: #dc2626;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.04);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0a0a; --surface: #0f0f0f; --card: #111111; --ink: #fafafa; --on-ink: #0a0a0a;
+    --body: #d4d4d4; --mute: #a3a3a3; --line: #262626; --line-strong: #3f3f46; --hover: #18181b;
+    --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4); color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0a0a; --surface: #0f0f0f; --card: #111111; --ink: #fafafa; --on-ink: #0a0a0a;
+  --body: #d4d4d4; --mute: #a3a3a3; --line: #262626; --line-strong: #3f3f46; --hover: #18181b;
+  --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4); color-scheme: dark;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection { background: var(--ink); color: var(--on-ink); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+}
+
+@layer components {
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+  .kicker { font-family: "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mute); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    height: 2.25rem; padding: 0 0.9rem; border-radius: 9px; font-size: 14px; font-weight: 500;
+    border: 1px solid var(--line-strong); background: var(--card); color: var(--ink);
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  }
+  .btn:hover { background: var(--hover); }
+  .btn:disabled { opacity: 0.4; pointer-events: none; }
+  .btn-primary { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+  .btn-primary:hover { background: var(--ink); opacity: 0.85; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; font-family: "JetBrains Mono", monospace; font-size: 11px;
+    padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 999px; white-space: nowrap; color: var(--body);
+  }
+  .input {
+    width: 100%; height: 2.25rem; background: var(--card); border: 1px solid var(--line-strong); border-radius: 9px;
+    padding: 0 0.75rem; font-size: 14px; color: var(--ink);
+  }
+  .input::placeholder { color: var(--mute); }
+  .input:focus { outline: none; border-color: var(--ink); }
+  .row { border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+}
+
+/* Dock: soft depth, and a slow light sweep around its border while the agent works */
+.dock { box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 40px rgb(0 0 0 / 0.10); position: relative; }
+.dock:focus-within { border-color: var(--ink); }
+.dock-busy::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--sweep, 0deg), transparent 0 70%, var(--ink) 85%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: sweep 2.2s linear infinite;
+}
+@property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes sweep { to { --sweep: 360deg; } }
+
+/* Faint perspective grid behind the hero, fading out */
+.hero-grid {
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse at 70% 40%, #000 0%, transparent 70%);
+}
+
+/* Agent "presence" orb: still when idle, breathing ring while working */
+.orb { position: relative; width: 28px; height: 28px; border-radius: 999px; background: var(--ink); }
+.orb::after { content: ""; position: absolute; inset: 8px; border-radius: 999px; background: var(--on-ink); }
+.orb.working::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 999px; border: 1.5px solid var(--ink);
+  animation: ring 1.6s ease-out infinite;
+}
+@keyframes ring { from { transform: scale(0.85); opacity: 0.9; } to { transform: scale(1.35); opacity: 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 0.9s linear infinite; }
+
+/* Assistant markdown */
+.prose-ultron > * + * { margin-top: 0.7em; }
+.prose-ultron ul { list-style: disc; padding-left: 1.25em; }
+.prose-ultron ol { list-style: decimal; padding-left: 1.25em; }
+.prose-ultron a { text-decoration: underline; text-underline-offset: 2px; }
+.prose-ultron strong { font-weight: 600; }
+.prose-ultron h1, .prose-ultron h2, .prose-ultron h3 { font-weight: 600; font-size: 1.05em; }
+.prose-ultron code { font-family: "JetBrains Mono", monospace; font-size: 0.86em; background: var(--hover); padding: 1px 5px; border-radius: 5px; }
+.prose-ultron pre { background: var(--surface); border: 1px solid var(--line); padding: 0.8em 1em; border-radius: 10px; overflow-x: auto; }
+.prose-ultron pre code { background: none; padding: 0; }
+.prose-ultron table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+.prose-ultron th, .prose-ultron td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb.working::before, .spin, .dock-busy::before { animation: none; }
+}

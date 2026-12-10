@@ -15,7 +15,7 @@ from app.utils.logger import get_logger
 
 logger = get_logger("db")
 
-DB_PATH = Path("ultron.db")
+DB_PATH = Path(__file__).resolve().parents[2] / "ultron.db"  # backend/ultron.db regardless of cwd
 
 
 # ══════════════════════════════════════════════════════════════════
